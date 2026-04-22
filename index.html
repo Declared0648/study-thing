@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="site-header">
+      <div>
+        <p class="eyebrow">Reusable Study Site</p>
+        <h1>Study Studio</h1>
+        <p class="site-copy">One place for every class, with reusable decks, progress tracking, and a SQLite-backed library for new material.</p>
+      </div>
+      <div class="header-actions">
+        <a class="ghost-btn" href="question-library-template.json" download>Download template</a>
+        <label class="primary-btn import-btn">
+          Import class JSON
+          <input id="library-upload" type="file" accept=".json,application/json">
+        </label>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">Account</p>
+              <h2>User access</h2>
+            </div>
+          </div>
+          <div id="auth-guest-view">
+            <p class="subtle">Create an account or sign in to keep your own imported classes separate from other users.</p>
+            <div class="auth-form">
+              <label class="field-label" for="auth-display-name">Display name</label>
+              <input class="text-input" id="auth-display-name" type="text" placeholder="Optional name">
+              <label class="field-label" for="auth-username">Username</label>
+              <input class="text-input" id="auth-username" type="text" placeholder="studyuser">
+              <label class="field-label" for="auth-password">Password</label>
+              <input class="text-input" id="auth-password" type="password" placeholder="At least 8 characters">
+            </div>
+            <div class="auth-actions">
+              <button class="primary-btn" id="sign-up-btn" type="button">Create account</button>
+              <button class="ghost-btn" id="sign-in-btn" type="button">Sign in</button>
+            </div>
+          </div>
+          <div id="auth-user-view" hidden>
+            <p class="auth-user-name" id="auth-user-name"></p>
+            <p class="subtle" id="auth-user-copy"></p>
+            <div class="auth-actions">
+              <button class="ghost-btn" id="sign-out-btn" type="button">Sign out</button>
+            </div>
+          </div>
+          <p class="status-message" id="auth-status">Guest mode: built-in courses only.</p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">Classes</p>
+              <h2>Your library</h2>
+            </div>
+            <div class="pill" id="course-count">0 courses</div>
+          </div>
+          <div id="course-list" class="course-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">Upload format</p>
+              <h2>Add new material</h2>
+            </div>
+          </div>
+          <div class="upload-copy">
+            <p>Import a JSON file that contains one or more courses. Imported courses are stored in the local SQLite database.</p>
+            <p class="subtle">Use the template file in this folder as the starting format for new classes.</p>
+          </div>
+          <div class="upload-actions">
+            <a class="ghost-btn" href="question-library-template.json" download>Get template</a>
+            <button class="text-btn" id="clear-imports-btn" type="button">Clear imported courses</button>
+          </div>
+          <p class="status-message" id="import-status">Built-in Benedict decks are ready.</p>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <section class="panel workspace-hero" id="workspace-hero">
+          <p class="panel-kicker">Selected class</p>
+          <h2 id="selected-course-title">Choose a class</h2>
+          <p id="selected-course-description">Pick a course on the left to see its decks and start a study session.</p>
+          <div class="hero-meta" id="selected-course-meta"></div>
+        </section>
+
+        <section class="panel" id="deck-panel">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">Decks</p>
+              <h2>Study modes</h2>
+            </div>
+          </div>
+          <div id="deck-list" class="deck-list"></div>
+        </section>
+
+        <section class="panel empty-state" id="empty-state">
+          <p class="panel-kicker">Ready to build</p>
+          <h2>Standardized flow</h2>
+          <p>The new app keeps one shared structure for every class: courses contain decks, decks contain questions, and each question can be multiple choice or open response.</p>
+        </section>
+
+        <section class="panel study-panel" id="study-panel" hidden>
+          <div class="study-topbar">
+            <div>
+              <p class="panel-kicker" id="study-course-label"></p>
+              <h2 id="study-deck-title"></h2>
+              <p class="study-copy" id="study-deck-description"></p>
+            </div>
+            <div class="study-topbar-meta">
+              <div class="pill" id="question-counter"></div>
+              <button class="ghost-btn" id="shuffle-btn" type="button">Shuffle</button>
+            </div>
+          </div>
+
+          <div class="filter-row" id="filter-row"></div>
+          <div class="progress-bar">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+
+          <article class="question-card" id="question-card"></article>
+
+          <div class="study-actions">
+            <button class="ghost-btn" id="prev-btn" type="button">Back</button>
+            <button class="primary-btn" id="next-btn" type="button">Next</button>
+          </div>
+        </section>
+
+        <section class="panel score-panel" id="score-panel" hidden>
+          <p class="panel-kicker">Session summary</p>
+          <h2 id="score-title">Deck complete</h2>
+          <div class="score-number" id="score-number"></div>
+          <p class="score-copy" id="score-copy"></p>
+          <div class="score-breakdown" id="score-breakdown"></div>
+          <div class="score-actions">
+            <button class="primary-btn" id="restart-btn" type="button">Restart deck</button>
+            <button class="ghost-btn" id="retry-missed-btn" type="button">Retake missed</button>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

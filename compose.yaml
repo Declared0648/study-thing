@@ -1,0 +1,13 @@
+services:
+  study-studio:
+    build:
+      context: .
+    image: study-studio
+    ports:
+      - "8000:8000"
+    volumes:
+      - study_studio_data:/app/runtime
+    restart: unless-stopped
+
+volumes:
+  study_studio_data:

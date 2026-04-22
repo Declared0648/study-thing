@@ -1,0 +1,270 @@
+
+<h2 class="sr-only">Interactive exam prep quiz for Benedict: Yesterday and Today</h2>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans)}
+#app{padding:1rem 0;max-width:680px}
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;flex-wrap:wrap;gap:8px}
+.title{font-size:18px;font-weight:500;color:var(--color-text-primary)}
+.meta{font-size:13px;color:var(--color-text-secondary)}
+.progress-bar{width:100%;height:4px;background:var(--color-background-secondary);border-radius:2px;margin-bottom:1.5rem}
+.progress-fill{height:4px;background:#1D9E75;border-radius:2px;transition:width 0.3s}
+.card{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:1.25rem;margin-bottom:1rem}
+.section-badge{font-size:11px;font-weight:500;padding:3px 10px;border-radius:var(--border-radius-md);display:inline-block;margin-bottom:12px}
+.badge-mid{background:#E1F5EE;color:#0F6E56}
+.badge-final{background:#EEEDFE;color:#3C3489}
+.badge-terms{background:#FAEEDA;color:#633806}
+.question{font-size:15px;font-weight:500;color:var(--color-text-primary);margin-bottom:1rem;line-height:1.6}
+.options{display:flex;flex-direction:column;gap:8px}
+.opt{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:10px 14px;cursor:pointer;font-size:14px;color:var(--color-text-primary);text-align:left;transition:border-color 0.15s,background 0.15s;line-height:1.5}
+.opt:hover:not(:disabled){border-color:var(--color-border-secondary);background:var(--color-background-primary)}
+.opt.correct{background:#EAF3DE;border-color:#639922;color:#27500A}
+.opt.wrong{background:#FCEBEB;border-color:#A32D2D;color:#501313}
+.opt.reveal{background:#E1F5EE;border-color:#0F6E56;color:#085041}
+.feedback{margin-top:1rem;padding:12px 14px;border-radius:var(--border-radius-md);font-size:14px;line-height:1.6}
+.feedback.correct{background:#EAF3DE;color:#27500A}
+.feedback.wrong{background:#FCEBEB;color:#501313}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-top:1.5rem;gap:12px;flex-wrap:wrap}
+.btn{background:var(--color-background-primary);border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);padding:8px 18px;cursor:pointer;font-size:14px;color:var(--color-text-primary)}
+.btn:hover{background:var(--color-background-secondary)}
+.btn.primary{background:#1D9E75;border-color:#0F6E56;color:#fff}
+.btn.primary:hover{background:#0F6E56}
+.score-card{text-align:center;padding:2rem 1rem}
+.score-num{font-size:48px;font-weight:500;color:#1D9E75;margin:1rem 0}
+.score-label{font-size:14px;color:var(--color-text-secondary);margin-bottom:1.5rem}
+.category-row{display:flex;justify-content:space-between;font-size:13px;color:var(--color-text-secondary);padding:4px 0;border-bottom:0.5px solid var(--color-border-tertiary)}
+.filter-bar{display:flex;gap:8px;margin-bottom:1.5rem;flex-wrap:wrap}
+.filter-btn{font-size:12px;padding:4px 12px;border-radius:var(--border-radius-md);border:0.5px solid var(--color-border-tertiary);background:var(--color-background-secondary);cursor:pointer;color:var(--color-text-secondary)}
+.filter-btn.active{background:#EEEDFE;border-color:#534AB7;color:#3C3489}
+.open-q{font-size:14px;line-height:1.7;color:var(--color-text-secondary);margin-top:8px;font-style:italic}
+.reveal-btn{margin-top:12px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);padding:8px 16px;cursor:pointer;font-size:13px;color:var(--color-text-primary)}
+.answer-reveal{margin-top:12px;background:#E1F5EE;border-radius:var(--border-radius-md);padding:12px 14px;font-size:14px;color:#085041;line-height:1.6;display:none}
+</style>
+
+<div id="app">
+<div id="quiz-view">
+  <div class="header">
+    <div class="title">Exam prep quiz</div>
+    <div class="meta" id="q-counter">Question 1 of 40</div>
+  </div>
+  <div class="filter-bar">
+    <button class="filter-btn active" onclick="setFilter('all')">All (40)</button>
+    <button class="filter-btn" onclick="setFilter('midterm')">Midterm (16)</button>
+    <button class="filter-btn" onclick="setFilter('final')">Final (18)</button>
+    <button class="filter-btn" onclick="setFilter('terms')">Terms (6)</button>
+  </div>
+  <div class="progress-bar"><div class="progress-fill" id="prog"></div></div>
+  <div class="card" id="q-card"></div>
+  <div class="nav">
+    <button class="btn" onclick="prev()" id="prev-btn">Back</button>
+    <button class="btn primary" onclick="next()" id="next-btn">Next</button>
+  </div>
+</div>
+<div id="score-view" style="display:none">
+  <div class="card score-card">
+    <div class="title">Quiz complete!</div>
+    <div class="score-num" id="score-display"></div>
+    <div class="score-label" id="score-label"></div>
+    <div id="cat-breakdown" style="margin:1rem 0;text-align:left"></div>
+    <button class="btn primary" onclick="restart()" style="margin-top:1rem">Retake quiz</button>
+    <button class="btn" onclick="retakeWrong()" style="margin-top:8px;margin-left:8px" id="retry-wrong-btn">Retake wrong answers</button>
+  </div>
+</div>
+</div>
+
+<script>
+const ALL_QUESTIONS = [
+{cat:'midterm',type:'mc',q:'What is the fundamental emphasis of the Gospel of Matthew?',opts:['Parables told by Jesus','Sermons and teachings of Jesus','Miracles and deeds of Jesus','The passion narrative'],ans:1,exp:'Matthew is structured around five major sermon/teaching blocks (e.g., the Sermon on the Mount). His audience was Jewish Christians.'},
+{cat:'midterm',type:'mc',q:'Which Gospel was written primarily for a Roman audience?',opts:['Matthew','Luke','Mark','John'],ans:2,exp:'Mark emphasizes deeds and miracles — action-oriented, fast-paced — suited to a Roman audience. Luke was for Greeks, Matthew for Jews.'},
+{cat:'midterm',type:'mc',q:'The three sources of temptation are often summarized as "the world, the flesh, and the devil." Which of Jesus\'s three temptations corresponds to "the flesh"?',opts:['All the kingdoms of the earth','The trust fall from the temple','Turning stones into bread','Walking on water'],ans:2,exp:'Turning stones into bread corresponds to bodily/fleshly desire. The kingdoms = the world. The trust fall = the devil (vainglory/pride).'},
+{cat:'midterm',type:'mc',q:'What is "beatitude" as discussed in class?',opts:['An emotional feeling of happiness','The state of being on the path to thriving and excelling','A synonym for blessedness in the afterlife only','A prayer recited before meals'],ans:1,exp:'Beatitude is an objective state of flourishing — not an emotion — sometimes achieved in the face of adversity. "Blessed are those who mourn" doesn\'t describe an emotional state but a path to flourishing.'},
+{cat:'midterm',type:'mc',q:'What makes the seven capital vices "capital"?',opts:['They carry the death penalty in canon law','They are the most dramatic sins','They are fountainheads — all sins can be categorized under these headings','They were defined at the Council of Nicaea'],ans:2,exp:'"Capital" comes from caput (head). The capital vices are fountainheads or genus-categories under which all sins can be grouped. The Greeks added an 8th: vainglory (distinct from pride).'},
+{cat:'midterm',type:'mc',q:'According to John Cassian, which three temptations does Jesus face that mirror the progression of Adam\'s fall?',opts:['Lust, envy, pride','Gluttony, vainglory, and pride','Sloth, anger, and greed','Avarice, lust, and wrath'],ans:1,exp:'Cassian traces the temptations of Christ in the desert to gluttony (bread), vainglory (trust fall), and pride (kingdoms) — the reverse of how Adam fell, showing Jesus as the new Adam who succeeds where Adam failed.'},
+{cat:'midterm',type:'mc',q:'What is the Arian view of Jesus Christ?',opts:['Jesus is fully God and fully man','Jesus is only human, not divine at all','Jesus is a created being — the greatest creature — but not fully God','Jesus is God the Father incarnate'],ans:2,exp:'Arius taught that the Son was the greatest of created beings ("there was a time when he was not") but not consubstantial (same substance) with the Father. Condemned at Nicaea I (325 AD).'},
+{cat:'midterm',type:'mc',q:'What does "consubstantial" mean in the Nicene Creed?',opts:['Born of the same mother','Of the same substance/nature as the Father','Created before all ages','Equal in rank but not in nature'],ans:1,exp:'"Consubstantial" (homoousios in Greek) means the Son is of the same substance/nature as the Father — the key anti-Arian term inserted at Nicaea I.'},
+{cat:'midterm',type:'mc',q:'What does Basil the Great mean by calling monastic life "the Angelical Life"?',opts:['Monastics gain wings after death','Monastics imitate the angels by ceaselessly praising God and living without earthly entanglements','Monastics are sinless like angels','Monastics communicate with angels directly'],ans:1,exp:'Basil calls it the "Angelical Life" because monastics imitate the angels by ceaselessly praying and praising God throughout the day and night, and by living apart from the distractions of earthly life.'},
+{cat:'midterm',type:'mc',q:'The practice of praying seven times a day and once at night is inspired by which book of the Bible?',opts:['The book of Isaiah','The book of Daniel','The book of Psalms','The book of Acts'],ans:2,exp:'Psalm 119 says "Seven times a day I praise you" — this is the biblical basis for the Liturgy of the Hours. The monks structured their day around praying the Psalms seven times (plus once at night).'},
+{cat:'midterm',type:'mc',q:'Which of the following is NOT one of the three aspects of deification discussed in class?',opts:['Spiritual adoption as sons and daughters of God','Partakers in the divine nature','Absorption into God (losing individual identity)','New Creation (image of God restored and elevated)'],ans:2,exp:'Deification does NOT mean pantheistic absorption. Christians participate in God\'s nature by grace but remain distinct creatures. The three aspects are: divine adoption, partakers in divine nature, and new creation.'},
+{cat:'midterm',type:'mc',q:'What does the Protevangelium refer to?',opts:['The first Gospel written (Mark)','The first announcement of the Gospel — God\'s promise in Genesis 3:15 that the seed of the woman will crush the serpent','The prologue to the Gospel of John','The tradition that Luke wrote a proto-gospel'],ans:1,exp:'Protevangelium = "first gospel." It refers to Genesis 3:15 where God tells the serpent: "I will put enmity between you and the woman, between your seed and her seed; he shall bruise your head." Read by Christians as the first prophecy of Christ.'},
+{cat:'midterm',type:'mc',q:'What are the Evangelical Counsels?',opts:['The four Gospels taken together as moral instruction','Poverty, chastity, and obedience — the three vows of monastic life','The Ten Commandments as applied to Christians','The Beatitudes from the Sermon on the Mount'],ans:1,exp:'The Evangelical Counsels are poverty, chastity, and obedience — the three vows taken by monastics. They are "counsels" (recommended for those called to them) rather than commandments (required of all).'},
+{cat:'midterm',type:'mc',q:'What is the difference between Cenobites and Anchorites?',opts:['Cenobites are Eastern monks; Anchorites are Western monks','Cenobites live in community; Anchorites live alone as hermits','Cenobites are ordained priests; Anchorites are laypeople','Cenobites follow Benedict\'s Rule; Anchorites follow Basil\'s Rule'],ans:1,exp:'Cenobites (from Greek "koinos bios" = common life) live in monastic community. Anchorites/hermits live alone in solitude. Benedict\'s Rule is for Cenobites. Anthony of Egypt is the model Anchorite.'},
+{cat:'midterm',type:'mc',q:'What is the "Threefold Cord" in monastic and spiritual life?',opts:['Faith, hope, and love','Scripture, Tradition, and Magisterium','Prayer, Fasting, and Almsgiving','Poverty, Chastity, and Obedience'],ans:2,exp:'The Threefold Cord refers to Prayer, Fasting, and Almsgiving — the three practices Jesus teaches in Matthew 6 (Sermon on the Mount), promising they will be rewarded by God. These are privileged avenues of cooperation with grace.'},
+{cat:'midterm',type:'mc',q:'What is the "Work of God" (Opus Dei) in Benedictine life?',opts:['Manual labor performed by the monks','The Liturgy of the Hours — the cycle of daily communal prayer','The missionary work of the monastery','The copying of manuscripts in the scriptorium'],ans:1,exp:'Opus Dei ("Work of God") is Benedict\'s term for the Liturgy of the Hours — the seven daytime prayer sessions plus one at night. It is considered the monk\'s primary work, taking precedence over everything else.'},
+
+{cat:'final',type:'mc',q:'What does it mean to say an icon is a "charismatic image"?',opts:['It is emotionally moving and dramatic','It communicates the grace (charis) of the saint — their virtues and the gifts of the Spirit poured through them','It was painted by a particularly talented artist','It has miraculous healing powers'],ans:1,exp:'Charismatic comes from charis (grace). An icon communicates the grace of the saint — not a realistic portrait, but a symbolic representation of their vocation, virtues, martyrdom, and the way grace operated through them. It is a hagiography in picture form.'},
+{cat:'final',type:'mc',q:'According to Gregory the Great, what actually demonstrates the holiness of St. Benedict — not miracles?',opts:['His long years of solitary prayer','His founding of twelve monasteries','His moral character — humility, obedience, purity, and virtue cultivated over his life','The number of disciples who followed him'],ans:2,exp:'Gregory explicitly says miracles don\'t prove holiness. What demonstrates holiness is the cultivation of virtue over time — the moral character of the saint\'s life, his humility, purity, and obedience. Miracles can accompany holiness but are not its proof.'},
+{cat:'final',type:'mc',q:'What does St. Athanasius mean when he says the Psalms are like a garden growing all the fruits of the other OT books?',opts:['The Psalms contain poetry about nature and gardening','The Psalms summarize and recapitulate the entire Old Testament — creation, exodus, monarchy, exile, prophecy — all are found in verse in the Psalms','The Psalms are the most beautiful of the OT books','The Psalms were written in a garden setting'],ans:1,exp:'Athanasius means the Psalms are a microcosm of the entire OT. Every major theme — creation, fall, exodus, conquest, monarchy, exile, return, prophecy — is summarized and cast in lyrical/poetic form in the Psalms.'},
+{cat:'final',type:'mc',q:'What is prayer according to St. John of Damascus?',opts:['A synonym for worship of God alone','The raising of one\'s mind and heart to God, or the requesting of good things from God','A formal liturgical act requiring ordained clergy','An internal emotional feeling of closeness to God'],ans:1,exp:'John of Damascus: prayer is "the raising of one\'s mind and heart to God, or the requesting of good things from God." Prayer is NOT a synonym for worship — it is broader, encompassing adoration, thanksgiving, contrition, and petition. You can also "pray" to (petition) human authorities.'},
+{cat:'final',type:'mc',q:'What moment in salvation history does the sacrament of Penance/Confession signify?',opts:['The death and resurrection of Christ','The descent of the Holy Spirit at Pentecost','The Judgment Seat of Christ — proactively receiving his mercy while alive','The Second Coming of Christ'],ans:2,exp:'Penance signifies the Final Judgment — but experienced proactively while one is still alive and repentance is possible. You "plead guilty" before the Judge now, while mercy is still available. The priest exercises the authority Jesus gave the apostles to bind and loose.'},
+{cat:'final',type:'mc',q:'What is "omnisignificance" of Scripture as believed by ancient and medieval Christians?',opts:['The Bible is significant to all nations equally','Every word, phrase, and detail of Scripture carries meaning — nothing is accidental or insignificant','The Bible can mean anything the reader wants it to mean','Scripture has one single correct meaning for all time'],ans:1,exp:'Omnisignificance means ancient/medieval Christians believed every detail of Scripture was placed there by God intentionally and carries meaning. Nothing is filler or coincidence. This grounds the allegorical reading — even small details can point to Christ.'},
+{cat:'final',type:'mc',q:'How is the allegorical sense of Scripture related to the moral sense?',opts:['They are unrelated — allegory is about Christ, morality is about behavior','The moral sense is downstream from the allegorical — you must first reread the Bible in light of Christ before you can correctly discern what is meant for imitation','The moral sense comes first and then allegory builds on it','They are the same thing described differently'],ans:1,exp:'The moral sense is downstream from the allegorical. You cannot correctly discern what in Scripture is meant for imitation versus what is merely recorded unless you have first read the Bible in light of Christ\'s life and teachings. Allegory conditions moral interpretation.'},
+{cat:'final',type:'mc',q:'What is the canonical context for interpreting Scripture?',opts:['Reading each book only in its own historical context','The whole Bible — the entire canon — sheds light on the meaning of each individual book; memos from later books inform earlier ones and vice versa','The list of books officially recognized by the Church','Reading Scripture alongside canon law'],ans:1,exp:'The canonical context means the whole Bible as a unified collection contextualizes each individual book. Example: Revelation 12 identifies the serpent of Genesis 3 as Satan — a memo from the last book about the first. Or: Jesus saying "Before Abraham was, I AM" in John sheds light on the burning bush in Exodus.'},
+{cat:'final',type:'mc',q:'What does "directionality" mean in sacred architecture?',opts:['The building should direct visitors toward the gift shop','Sacred architecture facilitates liturgical processions and movement; most importantly, the sanctuary is oriented eastward','The main entrance should always face the street','The altar should be at the geographical center of the building'],ans:1,exp:'Directionality means the architecture facilitates the movement of the liturgy (processions, recessions, Stations of the Cross) and — most significantly — that the sanctuary is oriented eastward. This is eschatological: the church faces east while awaiting the Second Coming, like lightning from the east.'},
+{cat:'final',type:'mc',q:'What does "tectonics" mean in sacred architecture?',opts:['The use of stone rather than wood as the primary building material','Expressing and ornamenting the support structure rather than concealing it — arches, pillars, cornices, capitals displayed rather than covered with drywall','The seismic stability of the building','The mathematical proportions used in the floor plan'],ans:1,exp:'Tectonics = expressing the structure. Pre-modern buildings displayed their support structures (arches, columns, buttresses, cornices, capitals) and ornamented them. Modern buildings tend to conceal them behind drywall. Displayed structure gives a sense of permanence, stability, and rootedness.'},
+{cat:'final',type:'mc',q:'What is the difference between faith and hope as theological virtues?',opts:['Faith is trust in the future; hope is belief in the past','Faith is a virtue of the intellect (believing God\'s word); hope is a virtue of the will (trusting and relying on God\'s providence)','Faith requires evidence; hope does not','They are synonyms in the New Testament'],ans:1,exp:'Faith operates through the intellect — you believe God\'s word because you find him credible (like believing your mother\'s testimony). Hope operates through the will — you trust and rely upon God\'s providence. They are deeply related but distinct in which faculty exercises them.'},
+{cat:'final',type:'mc',q:'What are the two ways the theological virtues are "theological"?',opts:['They are found only in theology textbooks, and they concern God\'s commands','They are gifts given by God (Holy Spirit enkindles them), and they set us in right relationship with God (God is their object)','They require a theology degree to understand, and they are only for clergy','They were discovered by theologians, and they apply only in church contexts'],ans:1,exp:'Two ways: (1) They are gifts of the Holy Spirit — God enkindles faith, hope, and charity in us; we cannot generate them by willpower. (2) They have God as their object — they condition and constitute one\'s relationship with God. This is the "theologic" of the theological virtues.'},
+{cat:'final',type:'mc',q:'What is sloth/acedia — and why is it NOT simply laziness?',opts:['Sloth is simply a reluctance to work hard','Sloth/acedia is sadness or despair that good things — especially divine things — are hard to achieve; it can manifest as frantic busyness (procrastination) rather than lethargy','Sloth is excessive sleep and physical inactivity only','Sloth is the same as depression in all cases'],ans:1,exp:'Acedia is NOT laziness or lethargy. It is sadness/despair that the good is hard to achieve — especially spiritual goods. It can manifest as frantic busyness (being a busybody, procrastinating), excessive concern for health/comfort, or cutting corners. You can be very active while being deeply slothful.'},
+{cat:'final',type:'mc',q:'How does Immanuel Kant describe the Dark Ages?',opts:['A period of great artistic achievement','A time of religious persecution','The period of human immaturity — failure to use one\'s reason without the guidance of another','A metaphor for winter in northern Europe'],ans:2,exp:'Kant described the Dark Ages as humanity\'s self-imposed immaturity — the failure to use one\'s own reason without guidance from authority. His famous motto: "Dare to know!" (Sapere aude). This framing positions the Middle Ages as a time of blind obedience rather than rational autonomy.'},
+{cat:'final',type:'mc',q:'How does Russell Hittinger argue the concept of "Dark Ages" is itself a biblical concept?',opts:['He shows the Bible uses the word "dark" to describe the Middle Ages','He argues that darkness as a metaphor for spiritual/intellectual blindness comes from Scripture itself — light vs. darkness imagery — and that the so-called Dark Ages were actually full of Christian light','He proves statistically that the Middle Ages had more sunlight hours','He shows that medieval monks deliberately called their era "dark"'],ans:1,exp:'Hittinger\'s point is that "light vs. darkness" is a deeply biblical category (John 1, Paul in Ephesians, etc.) — and that paradoxically, the era Kant called "dark" was saturated with Christian culture, monasticism, cathedrals, universities, and learning. The "Dark Ages" narrative is itself borrowed from Scripture and misapplied.'},
+{cat:'final',type:'mc',q:'What does St. Paul say about the Christian vocation of celibacy?',opts:['Celibacy is required of all Christians','Celibacy is inferior to marriage in Paul\'s view','Celibacy is a gift (charism) for those called to it — it frees one for undivided devotion to God; but it is not required, and marriage is also a holy vocation','Paul never discusses celibacy'],ans:2,exp:'In 1 Corinthians 7, Paul says celibacy is a charism — a gift not everyone has. Those called to it can give undivided attention to God. But Paul also affirms marriage as holy. Basil calls marriage "the harder vocation" — it involves more worldly entanglements and distractions.'},
+{cat:'final',type:'mc',q:'Name the three ways in which the Savior saves us (three theories of atonement):',opts:['Satisfaction, ransom, and substitution','Vicarious atonement, Christus Victor, and Recapitulation','Moral example, divine mercy, and baptism','Sacrifice, intercession, and resurrection'],ans:1,exp:'Three atonement theories: (1) Vicarious Atonement — Christ pays the debt of sin on our behalf. (2) Christus Victor — Christ defeats the devil, sin, and death (the "stronger man" who binds the strong man). (3) Recapitulation — Christ as New Adam relives and redeems humanity\'s entire story, succeeding where Adam failed.'},
+{cat:'final',type:'mc',q:'How does common ownership of property feature in the New Testament?',opts:['Jesus commands all Christians to sell everything they own','The early Christian community in Acts 2 and 4 held goods in common — no one claimed private ownership; all shared according to need','Common ownership is never mentioned in the New Testament','Paul condemns common ownership in his letters'],ans:1,exp:'Acts 2:44-45 and 4:32-35 describe the Jerusalem community holding all things in common — no one said anything they owned was their own. This became the model for monastic community life (poverty vow). It was voluntary, not compelled, and expressed radical mutual charity.'},
+
+{cat:'terms',type:'open',q:'Define: Recapitulation Atonement',ans:'Christ as the New Adam "recapitulates" (relives and redeems) the entire human story. He succeeds at every point where Adam (and humanity) failed — resisting temptation, obeying God perfectly — thereby restoring and elevating human nature. St. Irenaeus is the key figure associated with this theory.'},
+{cat:'terms',type:'open',q:'Define: Christus Victor Atonement',ans:'Christ defeats the devil, sin, and death through his passion, death, and resurrection. He is the "stronger man" who overcomes the strong man (Satan) and liberates captives. Less about paying a debt and more about a cosmic battle won.'},
+{cat:'terms',type:'open',q:'Define: Vicarious Atonement',ans:'Christ suffers and dies on our behalf — "vicariously" (in our place or on our behalf). He bears the debt of sin that humanity owes. His death satisfies the demands of justice. He is the innocent one who takes on the burden rightly belonging to the guilty.'},
+{cat:'terms',type:'open',q:'Define: Melisma',ans:'Extending a single syllable across multiple notes in chant to convey magnitude or importance. Children naturally do this ("it was sooooo big"). In chant it is used most famously on words like "Holy" in the Sanctus — how holy is God? Holy... (extended across many notes).'},
+{cat:'terms',type:'open',q:'What are the Four Major Prophets? (Think: JEDI)',ans:'Isaiah, Jeremiah, Ezekiel, and Daniel. The mnemonic JEDI helps: J = Jeremiah (or Isaiah first depending on order), E = Ezekiel, D = Daniel, I = Isaiah. These are "major" because of the length of their books, not because they are more important than minor prophets.'},
+{cat:'terms',type:'open',q:'Define and distinguish: Vainglory vs. Pride',ans:'Pride is making an idol of yourself — excessive self-love and self-centeredness. Vainglory is making an idol of the good opinion of others — seeking empty praise and external validation. The Greek Fathers distinguished these as two separate vices (making 8 principal faults); the Latin Fathers nested vainglory under pride (keeping it at 7 capital vices).'},
+];
+
+let questions = [...ALL_QUESTIONS];
+let currentFilter = 'all';
+let current = 0;
+let answered = [];
+let scores = {correct:0, total:0};
+let wrongOnly = false;
+let wrongIndices = [];
+
+function setFilter(f) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  if(f === 'all') questions = [...ALL_QUESTIONS];
+  else questions = ALL_QUESTIONS.filter(q => q.cat === f);
+  restart();
+}
+
+function restart() {
+  wrongOnly = false;
+  current = 0;
+  answered = new Array(questions.length).fill(null);
+  scores = {correct:0, total:0};
+  document.getElementById('quiz-view').style.display = '';
+  document.getElementById('score-view').style.display = 'none';
+  render();
+}
+
+function retakeWrong() {
+  const wrong = ALL_QUESTIONS.filter((q,i) => {
+    const idx = answered.indexOf !== undefined ? null : null;
+    return false;
+  });
+  const wrongQs = questions.filter((q, i) => answered[i] !== null && answered[i] !== true);
+  if(wrongQs.length === 0) { alert('No wrong answers to retake!'); return; }
+  questions = wrongQs;
+  wrongOnly = true;
+  current = 0;
+  answered = new Array(questions.length).fill(null);
+  scores = {correct:0, total:0};
+  document.getElementById('quiz-view').style.display = '';
+  document.getElementById('score-view').style.display = 'none';
+  render();
+}
+
+function render() {
+  const q = questions[current];
+  const total = questions.length;
+  document.getElementById('q-counter').textContent = `Question ${current+1} of ${total}`;
+  document.getElementById('prog').style.width = ((current+1)/total*100)+'%';
+  
+  let badgeClass = q.cat === 'midterm' ? 'badge-mid' : q.cat === 'final' ? 'badge-final' : 'badge-terms';
+  let badgeLabel = q.cat === 'midterm' ? 'Midterm' : q.cat === 'final' ? 'Final' : 'Key terms';
+
+  let html = `<span class="section-badge ${badgeClass}">${badgeLabel}</span><div class="question">${q.q}</div>`;
+
+  if(q.type === 'mc') {
+    html += `<div class="options">`;
+    q.opts.forEach((o, i) => {
+      let cls = 'opt';
+      if(answered[current] !== null) {
+        if(i === q.ans) cls += ' reveal';
+        else if(i === answered[current] && answered[current] !== q.ans) cls += ' wrong';
+      }
+      html += `<button class="${cls}" onclick="answer(${i})" ${answered[current] !== null ? 'disabled' : ''}>${o}</button>`;
+    });
+    html += `</div>`;
+    if(answered[current] !== null) {
+      const isCorrect = answered[current] === q.ans;
+      html += `<div class="feedback ${isCorrect ? 'correct' : 'wrong'}"><strong>${isCorrect ? 'Correct!' : 'Not quite.'}</strong> ${q.exp}</div>`;
+    }
+  } else {
+    html += `<div class="open-q">This is a short-answer question. Think through your answer, then reveal it below.</div>`;
+    html += `<button class="reveal-btn" onclick="toggleReveal()" id="rev-btn">Show answer</button>`;
+    html += `<div class="answer-reveal" id="rev-answer">${q.ans}</div>`;
+    if(answered[current] === null) {
+      html += `<div style="margin-top:12px;display:flex;gap:8px">
+        <button class="btn" onclick="markOpen(true)">I got it</button>
+        <button class="btn" onclick="markOpen(false)">I missed it</button>
+      </div>`;
+    } else {
+      html += `<div class="feedback ${answered[current] ? 'correct' : 'wrong'}">${answered[current] ? 'Marked correct.' : 'Marked for review.'}</div>`;
+    }
+  }
+
+  document.getElementById('q-card').innerHTML = html;
+  document.getElementById('prev-btn').style.opacity = current === 0 ? '0.4' : '1';
+  document.getElementById('next-btn').textContent = current === total-1 ? 'Finish' : 'Next';
+}
+
+function toggleReveal() {
+  const el = document.getElementById('rev-answer');
+  const btn = document.getElementById('rev-btn');
+  if(el.style.display === 'none' || el.style.display === '') {
+    el.style.display = 'block';
+    btn.textContent = 'Hide answer';
+  } else {
+    el.style.display = 'none';
+    btn.textContent = 'Show answer';
+  }
+}
+
+function answer(i) {
+  if(answered[current] !== null) return;
+  answered[current] = i;
+  if(i === questions[current].ans) scores.correct++;
+  scores.total++;
+  render();
+}
+
+function markOpen(correct) {
+  if(answered[current] !== null) return;
+  answered[current] = correct;
+  if(correct) scores.correct++;
+  scores.total++;
+  render();
+}
+
+function next() {
+  if(current < questions.length-1) { current++; render(); }
+  else showScore();
+}
+
+function prev() {
+  if(current > 0) { current--; render(); }
+}
+
+function showScore() {
+  document.getElementById('quiz-view').style.display = 'none';
+  document.getElementById('score-view').style.display = '';
+  const pct = Math.round(scores.correct/questions.length*100);
+  document.getElementById('score-display').textContent = `${scores.correct}/${questions.length}`;
+  let msg = pct >= 90 ? 'Excellent — you\'re well prepared!' : pct >= 75 ? 'Good — review the ones you missed.' : pct >= 60 ? 'Keep reviewing — focus on the weak spots.' : 'Needs more review — go back through your notes.';
+  document.getElementById('score-label').textContent = `${pct}% — ${msg}`;
+  
+  const midCorrect = questions.reduce((a,q,i) => q.cat==='midterm' && answered[i]===q.ans ? a+1 : a, 0);
+  const midTotal = questions.filter(q=>q.cat==='midterm').length;
+  const finCorrect = questions.reduce((a,q,i) => q.cat==='final' && answered[i]===q.ans ? a+1 : a, 0);
+  const finTotal = questions.filter(q=>q.cat==='final').length;
+  const tCorrect = questions.reduce((a,q,i) => q.cat==='terms' && answered[i]===true ? a+1 : (q.cat==='terms' && answered[i]===q.ans ? a+1 : a), 0);
+  const tTotal = questions.filter(q=>q.cat==='terms').length;
+
+  let breakdown = '';
+  if(midTotal) breakdown += `<div class="category-row"><span>Midterm topics</span><span>${midCorrect}/${midTotal}</span></div>`;
+  if(finTotal) breakdown += `<div class="category-row"><span>Final topics</span><span>${finCorrect}/${finTotal}</span></div>`;
+  if(tTotal) breakdown += `<div class="category-row"><span>Key terms</span><span>${tCorrect}/${tTotal}</span></div>`;
+  document.getElementById('cat-breakdown').innerHTML = breakdown;
+}
+
+render();
+</script>

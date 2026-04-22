@@ -1,0 +1,39 @@
+{
+  "courses": [
+    {
+      "id": "biology-101",
+      "title": "Biology 101",
+      "subject": "Science",
+      "description": "Example course showing the import format.",
+      "accent": "ember",
+      "decks": [
+        {
+          "id": "unit-1-review",
+          "title": "Unit 1 Review",
+          "description": "Mix multiple-choice and open-response questions in the same deck.",
+          "mode": "mixed",
+          "questions": [
+            {
+              "id": "bio-1",
+              "category": "cells",
+              "type": "mc",
+              "prompt": "Which organelle is responsible for most ATP production?",
+              "options": ["Nucleus", "Mitochondrion", "Golgi apparatus", "Ribosome"],
+              "answerIndex": 1,
+              "explanation": "Mitochondria generate most cellular ATP through aerobic respiration."
+            },
+            {
+              "id": "bio-2",
+              "category": "vocabulary",
+              "type": "open",
+              "prompt": "Define homeostasis.",
+              "hint": "Think internal balance.",
+              "thinkPrompt": "How would you explain this in one or two sentences on an exam?",
+              "answerText": "Homeostasis is the regulation of internal conditions so an organism stays within a stable range despite outside changes."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
