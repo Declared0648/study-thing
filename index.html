@@ -15,11 +15,7 @@
         <p class="site-copy">One place for every class, with reusable decks, progress tracking, and a SQLite-backed library for new material.</p>
       </div>
       <div class="header-actions">
-        <a class="ghost-btn" href="question-library-template.json" download>Download template</a>
-        <label class="primary-btn import-btn">
-          Import class JSON
-          <input id="library-upload" type="file" accept=".json,application/json">
-        </label>
+        <button class="primary-btn" id="builder-jump-btn" type="button">Build a course</button>
       </div>
     </header>
 
@@ -71,17 +67,16 @@
         <section class="panel">
           <div class="panel-head">
             <div>
-              <p class="panel-kicker">Upload format</p>
+              <p class="panel-kicker">Course builder</p>
               <h2>Add new material</h2>
             </div>
           </div>
           <div class="upload-copy">
-            <p>Import a JSON file that contains one or more courses. Imported courses are stored in the local SQLite database.</p>
-            <p class="subtle">Use the template file in this folder as the starting format for new classes.</p>
+            <p>Create courses inside the app instead of hand-editing JSON files. Each course is saved directly to the database under your account.</p>
+            <p class="subtle">Sign in, then use the builder on the right to add decks and questions.</p>
           </div>
           <div class="upload-actions">
-            <a class="ghost-btn" href="question-library-template.json" download>Get template</a>
-            <button class="text-btn" id="clear-imports-btn" type="button">Clear imported courses</button>
+            <button class="text-btn" id="clear-imports-btn" type="button">Clear my authored courses</button>
           </div>
           <p class="status-message" id="import-status">Built-in Benedict decks are ready.</p>
         </section>
@@ -109,6 +104,52 @@
           <p class="panel-kicker">Ready to build</p>
           <h2>Standardized flow</h2>
           <p>The new app keeps one shared structure for every class: courses contain decks, decks contain questions, and each question can be multiple choice or open response.</p>
+        </section>
+
+        <section class="panel" id="builder-panel">
+          <div class="panel-head">
+            <div>
+              <p class="panel-kicker">Authoring</p>
+              <h2>Course builder</h2>
+            </div>
+          </div>
+          <p class="subtle" id="builder-intro">Sign in to create a course with one deck and as many questions as you need.</p>
+
+          <div class="builder-grid">
+            <div class="builder-section">
+              <label class="field-label" for="builder-course-title">Course title</label>
+              <input class="text-input" id="builder-course-title" type="text" placeholder="Intro to Biology">
+              <label class="field-label" for="builder-course-subject">Subject</label>
+              <input class="text-input" id="builder-course-subject" type="text" placeholder="Science">
+              <label class="field-label" for="builder-course-description">Course description</label>
+              <textarea class="text-input text-area" id="builder-course-description" rows="3" placeholder="What this course covers"></textarea>
+            </div>
+
+            <div class="builder-section">
+              <label class="field-label" for="builder-deck-title">Deck title</label>
+              <input class="text-input" id="builder-deck-title" type="text" placeholder="Chapter 1 Review">
+              <label class="field-label" for="builder-deck-mode">Study mode</label>
+              <select class="text-input" id="builder-deck-mode">
+                <option value="mixed">Mixed</option>
+                <option value="open">Open response</option>
+                <option value="mc">Multiple choice</option>
+              </select>
+              <label class="field-label" for="builder-deck-description">Deck description</label>
+              <textarea class="text-input text-area" id="builder-deck-description" rows="3" placeholder="What this deck practices"></textarea>
+            </div>
+          </div>
+
+          <div class="builder-head">
+            <h3>Questions</h3>
+            <button class="ghost-btn" id="add-question-btn" type="button">Add question</button>
+          </div>
+          <div id="builder-question-list" class="builder-question-list"></div>
+
+          <div class="upload-actions">
+            <button class="primary-btn" id="save-course-btn" type="button">Save course</button>
+            <button class="ghost-btn" id="reset-builder-btn" type="button">Reset builder</button>
+          </div>
+          <p class="status-message" id="builder-status">No draft yet.</p>
         </section>
 
         <section class="panel study-panel" id="study-panel" hidden>

@@ -1,13 +1,25 @@
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: study_studio
+      POSTGRES_USER: study_studio
+      POSTGRES_PASSWORD: study_studio
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
   study-studio:
     build:
       context: .
     image: study-studio
+    environment:
+      STUDY_STUDIO_DATABASE_URL: postgresql://study_studio:study_studio@postgres:5432/study_studio
     ports:
       - "8000:8000"
-    volumes:
-      - study_studio_data:/app/runtime
+    depends_on:
+      - postgres
     restart: unless-stopped
 
 volumes:
-  study_studio_data:
+  postgres_data:

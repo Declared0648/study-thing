@@ -4,6 +4,7 @@ const state = {
   selectedCourseId: null,
   selectedDeckId: null,
   session: null,
+  builderQuestions: [],
 };
 
 const elements = {
@@ -32,7 +33,6 @@ const elements = {
   scoreBreakdown: document.getElementById("score-breakdown"),
   restartButton: document.getElementById("restart-btn"),
   retryMissedButton: document.getElementById("retry-missed-btn"),
-  uploadInput: document.getElementById("library-upload"),
   clearImportsButton: document.getElementById("clear-imports-btn"),
   importStatus: document.getElementById("import-status"),
   authGuestView: document.getElementById("auth-guest-view"),
@@ -46,6 +46,20 @@ const elements = {
   authUserName: document.getElementById("auth-user-name"),
   authUserCopy: document.getElementById("auth-user-copy"),
   authStatus: document.getElementById("auth-status"),
+  builderJumpButton: document.getElementById("builder-jump-btn"),
+  builderPanel: document.getElementById("builder-panel"),
+  builderIntro: document.getElementById("builder-intro"),
+  builderStatus: document.getElementById("builder-status"),
+  addQuestionButton: document.getElementById("add-question-btn"),
+  saveCourseButton: document.getElementById("save-course-btn"),
+  resetBuilderButton: document.getElementById("reset-builder-btn"),
+  builderQuestionList: document.getElementById("builder-question-list"),
+  builderCourseTitle: document.getElementById("builder-course-title"),
+  builderCourseSubject: document.getElementById("builder-course-subject"),
+  builderCourseDescription: document.getElementById("builder-course-description"),
+  builderDeckTitle: document.getElementById("builder-deck-title"),
+  builderDeckMode: document.getElementById("builder-deck-mode"),
+  builderDeckDescription: document.getElementById("builder-deck-description"),
 };
 
 function slugify(value, fallback) {
@@ -58,6 +72,15 @@ function slugify(value, fallback) {
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function normalizeQuestion(question, index) {
@@ -203,10 +226,43 @@ function setAuthStatus(message, isError = false) {
   elements.authStatus.style.color = isError ? "var(--red-text)" : "var(--accent-deep)";
 }
 
+function setBuilderStatus(message, isError = false) {
+  elements.builderStatus.textContent = message;
+  elements.builderStatus.style.color = isError ? "var(--red-text)" : "var(--accent-deep)";
+}
+
 function clearAuthFields() {
   elements.authDisplayName.value = "";
   elements.authUsername.value = "";
   elements.authPassword.value = "";
+}
+
+function emptyQuestionDraft() {
+  return {
+    prompt: "",
+    category: "general",
+    type: "open",
+    hint: "",
+    thinkPrompt: "",
+    answerText: "",
+    explanation: "",
+    optionsText: "",
+    answerIndex: 0,
+  };
+}
+
+function resetBuilder({ keepStatus = false } = {}) {
+  elements.builderCourseTitle.value = "";
+  elements.builderCourseSubject.value = "";
+  elements.builderCourseDescription.value = "";
+  elements.builderDeckTitle.value = "";
+  elements.builderDeckMode.value = "mixed";
+  elements.builderDeckDescription.value = "";
+  state.builderQuestions = [emptyQuestionDraft()];
+  if (!keepStatus) {
+    setBuilderStatus("Builder reset.");
+  }
+  renderBuilder();
 }
 
 function renderAuth() {
@@ -216,13 +272,14 @@ function renderAuth() {
 
   if (signedIn) {
     elements.authUserName.textContent = state.user.displayName || state.user.username;
-    elements.authUserCopy.textContent = `Signed in as ${state.user.username}. Your imported courses are tied to this account.`;
+    elements.authUserCopy.textContent = `Signed in as ${state.user.username}. Courses you create here are tied to this account.`;
     setAuthStatus(`Signed in as ${state.user.username}.`);
+    elements.builderIntro.textContent = "Build a course, add one or more questions, and save it directly to your account.";
   } else {
     setAuthStatus("Guest mode: built-in and legacy shared courses only.");
+    elements.builderIntro.textContent = "Sign in to create a course with one deck and as many questions as you need.";
   }
 
-  elements.uploadInput.disabled = !signedIn;
   elements.clearImportsButton.disabled = !signedIn;
 }
 
@@ -235,10 +292,10 @@ function renderCourses() {
     button.type = "button";
     button.className = `course-card${course.id === state.selectedCourseId ? " active" : ""}`;
     button.innerHTML = `
-      <p class="course-title">${course.title}</p>
-      <p class="course-copy">${course.description || "No description provided."}</p>
+      <p class="course-title">${escapeHtml(course.title)}</p>
+      <p class="course-copy">${escapeHtml(course.description || "No description provided.")}</p>
       <div class="meta-row">
-        <span class="meta-chip">${course.subject}</span>
+        <span class="meta-chip">${escapeHtml(course.subject)}</span>
         <span class="meta-chip">${course.decks.length} decks</span>
         <span class="meta-chip">${course.isBuiltin ? "Built-in" : course.isOwned ? "Your course" : "Shared"}</span>
       </div>
@@ -260,7 +317,7 @@ function renderCourseHeader(course) {
   elements.selectedCourseTitle.textContent = course.title;
   elements.selectedCourseDescription.textContent = course.description || "No description provided.";
   elements.selectedCourseMeta.innerHTML = `
-    <span class="meta-chip">${course.subject}</span>
+    <span class="meta-chip">${escapeHtml(course.subject)}</span>
     <span class="meta-chip">${course.decks.length} decks</span>
     <span class="meta-chip">${course.decks.reduce((sum, deck) => sum + deck.questions.length, 0)} total questions</span>
     <span class="meta-chip">${ownershipLabel}</span>
@@ -280,10 +337,10 @@ function renderDecks(course) {
     button.type = "button";
     button.className = `deck-card${deck.id === state.selectedDeckId ? " active" : ""}`;
     button.innerHTML = `
-      <p class="deck-title">${deck.title}</p>
-      <p class="deck-copy">${deck.description || "No description provided."}</p>
+      <p class="deck-title">${escapeHtml(deck.title)}</p>
+      <p class="deck-copy">${escapeHtml(deck.description || "No description provided.")}</p>
       <div class="meta-row">
-        <span class="meta-chip">${deck.mode}</span>
+        <span class="meta-chip">${escapeHtml(deck.mode)}</span>
         <span class="meta-chip">${deck.questions.length} questions</span>
       </div>
     `;
@@ -379,16 +436,16 @@ function renderQuestionCard(session) {
   const isRevealed = session.revealed[session.currentIndex];
 
   let html = `
-    <div class="question-badge">${categoryLabel(question.category)} · ${question.type === "mc" ? "Multiple choice" : "Open response"}</div>
-    <h3 class="question-prompt">${question.prompt}</h3>
+    <div class="question-badge">${escapeHtml(categoryLabel(question.category))} · ${question.type === "mc" ? "Multiple choice" : "Open response"}</div>
+    <h3 class="question-prompt">${escapeHtml(question.prompt)}</h3>
   `;
 
   if (question.hint) {
-    html += `<p class="hint"><strong>Hint:</strong> ${question.hint}</p>`;
+    html += `<p class="hint"><strong>Hint:</strong> ${escapeHtml(question.hint)}</p>`;
   }
 
   if (question.thinkPrompt) {
-    html += `<p class="think-prompt">${question.thinkPrompt}</p>`;
+    html += `<p class="think-prompt">${escapeHtml(question.thinkPrompt)}</p>`;
   }
 
   if (question.type === "mc") {
@@ -402,20 +459,20 @@ function renderQuestionCard(session) {
           className += " wrong";
         }
       }
-      html += `<button class="${className}" type="button" data-answer-index="${index}" ${answerState !== null ? "disabled" : ""}>${option}</button>`;
+      html += `<button class="${className}" type="button" data-answer-index="${index}" ${answerState !== null ? "disabled" : ""}>${escapeHtml(option)}</button>`;
     });
     html += `</div>`;
 
     if (answerState !== null) {
       const correct = answerState === question.answerIndex;
-      html += `<div class="feedback ${correct ? "correct" : "wrong"}"><strong>${correct ? "Correct." : "Not quite."}</strong> ${question.explanation || ""}</div>`;
+      html += `<div class="feedback ${correct ? "correct" : "wrong"}"><strong>${correct ? "Correct." : "Not quite."}</strong> ${escapeHtml(question.explanation || "")}</div>`;
     }
   } else {
     html += `<p class="question-subtle">Think through your answer, then reveal the model answer and mark your result.</p>`;
     html += `<button class="ghost-btn" id="reveal-answer-btn" type="button">${isRevealed ? "Hide model answer" : "Show model answer"}</button>`;
 
     if (isRevealed) {
-      html += `<div class="answer-block">${question.answerText}</div>`;
+      html += `<div class="answer-block">${escapeHtml(question.answerText)}</div>`;
     }
 
     if (answerState === null) {
@@ -481,7 +538,7 @@ function buildScoreRows(session) {
         const index = session.activeQuestions.findIndex((item) => item.id === question.id);
         return sum + (scoreForQuestion(question, session.answered[index]) ? 1 : 0);
       }, 0);
-      return `<div class="score-row"><span>${categoryLabel(category)}</span><strong>${correct}/${questions.length}</strong></div>`;
+      return `<div class="score-row"><span>${escapeHtml(categoryLabel(category))}</span><strong>${correct}/${questions.length}</strong></div>`;
     })
     .join("");
 }
@@ -507,12 +564,87 @@ function showScore() {
   elements.scorePanel.hidden = false;
 }
 
+function renderBuilder() {
+  const signedIn = Boolean(state.user);
+  const disabled = !signedIn;
+  const questions = state.builderQuestions.length ? state.builderQuestions : [emptyQuestionDraft()];
+  if (!state.builderQuestions.length) {
+    state.builderQuestions = questions;
+  }
+
+  [
+    elements.builderCourseTitle,
+    elements.builderCourseSubject,
+    elements.builderCourseDescription,
+    elements.builderDeckTitle,
+    elements.builderDeckMode,
+    elements.builderDeckDescription,
+    elements.addQuestionButton,
+    elements.saveCourseButton,
+    elements.resetBuilderButton,
+    elements.builderJumpButton,
+  ].forEach((element) => {
+    element.disabled = disabled;
+  });
+
+  elements.builderQuestionList.innerHTML = questions.map((question, index) => `
+    <article class="builder-question-card">
+      <div class="builder-head">
+        <h3>Question ${index + 1}</h3>
+        <button class="text-btn" type="button" data-remove-question="${index}" ${questions.length === 1 || disabled ? "disabled" : ""}>Remove</button>
+      </div>
+      <label class="field-label" for="question-prompt-${index}">Prompt</label>
+      <textarea class="text-input text-area" id="question-prompt-${index}" data-question-field="${index}" data-field="prompt" rows="3" ${disabled ? "disabled" : ""}>${escapeHtml(question.prompt)}</textarea>
+      <div class="builder-grid">
+        <div class="builder-section">
+          <label class="field-label" for="question-category-${index}">Category</label>
+          <input class="text-input" id="question-category-${index}" type="text" value="${escapeHtml(question.category)}" data-question-field="${index}" data-field="category" ${disabled ? "disabled" : ""}>
+        </div>
+        <div class="builder-section">
+          <label class="field-label" for="question-type-${index}">Question type</label>
+          <select class="text-input" id="question-type-${index}" data-question-field="${index}" data-field="type" ${disabled ? "disabled" : ""}>
+            <option value="open" ${question.type === "open" ? "selected" : ""}>Open response</option>
+            <option value="mc" ${question.type === "mc" ? "selected" : ""}>Multiple choice</option>
+          </select>
+        </div>
+      </div>
+      <label class="field-label" for="question-hint-${index}">Hint</label>
+      <input class="text-input" id="question-hint-${index}" type="text" value="${escapeHtml(question.hint)}" data-question-field="${index}" data-field="hint" ${disabled ? "disabled" : ""}>
+      <label class="field-label" for="question-think-${index}">Think prompt</label>
+      <textarea class="text-input text-area" id="question-think-${index}" data-question-field="${index}" data-field="thinkPrompt" rows="2" ${disabled ? "disabled" : ""}>${escapeHtml(question.thinkPrompt)}</textarea>
+      <div class="builder-answer-area">
+        ${question.type === "mc" ? `
+          <label class="field-label" for="question-options-${index}">Answer choices</label>
+          <textarea class="text-input text-area" id="question-options-${index}" data-question-field="${index}" data-field="optionsText" rows="4" placeholder="One option per line" ${disabled ? "disabled" : ""}>${escapeHtml(question.optionsText)}</textarea>
+          <label class="field-label" for="question-answer-index-${index}">Correct option number</label>
+          <input class="text-input" id="question-answer-index-${index}" type="number" min="1" value="${Number(question.answerIndex || 0) + 1}" data-question-field="${index}" data-field="answerIndex" ${disabled ? "disabled" : ""}>
+          <label class="field-label" for="question-explanation-${index}">Explanation</label>
+          <textarea class="text-input text-area" id="question-explanation-${index}" data-question-field="${index}" data-field="explanation" rows="3" ${disabled ? "disabled" : ""}>${escapeHtml(question.explanation)}</textarea>
+        ` : `
+          <label class="field-label" for="question-answer-text-${index}">Model answer</label>
+          <textarea class="text-input text-area" id="question-answer-text-${index}" data-question-field="${index}" data-field="answerText" rows="4" ${disabled ? "disabled" : ""}>${escapeHtml(question.answerText)}</textarea>
+        `}
+      </div>
+    </article>
+  `).join("");
+
+  elements.builderQuestionList.querySelectorAll("[data-question-field]").forEach((field) => {
+    const eventName = field.tagName === "SELECT" ? "change" : "input";
+    field.addEventListener(eventName, handleBuilderFieldChange);
+  });
+
+  elements.builderQuestionList.querySelectorAll("[data-remove-question]").forEach((button) => {
+    button.addEventListener("click", () => removeBuilderQuestion(Number(button.dataset.removeQuestion)));
+  });
+}
+
 function renderApp() {
   const course = courseById(state.selectedCourseId);
   renderAuth();
   renderCourses();
   renderCourseHeader(course);
   renderDecks(course);
+  renderBuilder();
 
   elements.emptyState.hidden = Boolean(state.session);
 
@@ -650,6 +782,116 @@ function retakeMissed() {
   renderApp();
 }
 
+function handleBuilderFieldChange(event) {
+  const questionIndex = Number(event.target.dataset.questionField);
+  const field = event.target.dataset.field;
+  const question = state.builderQuestions[questionIndex];
+  if (!question) {
+    return;
+  }
+
+  if (field === "answerIndex") {
+    question.answerIndex = Math.max(0, Number(event.target.value || 1) - 1);
+  } else {
+    question[field] = event.target.value;
+  }
+
+  if (field === "type") {
+    if (question.type === "mc") {
+      question.optionsText = question.optionsText || "Option 1\nOption 2";
+      question.answerIndex = 0;
+      question.explanation = question.explanation || "";
+    } else {
+      question.answerText = question.answerText || "";
+    }
+    renderBuilder();
+  }
+}
+
+function addBuilderQuestion() {
+  state.builderQuestions.push(emptyQuestionDraft());
+  renderBuilder();
+}
+
+function removeBuilderQuestion(index) {
+  state.builderQuestions.splice(index, 1);
+  renderBuilder();
+}
+
+function buildCoursePayload() {
+  const courseTitle = elements.builderCourseTitle.value.trim();
+  const deckTitle = elements.builderDeckTitle.value.trim();
+
+  if (!courseTitle) {
+    throw new Error("Course title is required.");
+  }
+  if (!deckTitle) {
+    throw new Error("Deck title is required.");
+  }
+
+  const questions = state.builderQuestions.map((question, index) => {
+    const prompt = question.prompt.trim();
+    if (!prompt) {
+      throw new Error(`Question ${index + 1} needs a prompt.`);
+    }
+
+    if (question.type === "mc") {
+      const options = question.optionsText
+        .split("\n")
+        .map((option) => option.trim())
+        .filter(Boolean);
+
+      if (options.length < 2) {
+        throw new Error(`Question ${index + 1} needs at least two answer choices.`);
+      }
+
+      if (!Number.isInteger(question.answerIndex) || question.answerIndex < 0 || question.answerIndex >= options.length) {
+        throw new Error(`Question ${index + 1} has an invalid correct option number.`);
+      }
+
+      return {
+        category: question.category.trim() || "general",
+        type: "mc",
+        prompt,
+        hint: question.hint.trim(),
+        thinkPrompt: question.thinkPrompt.trim(),
+        options,
+        answerIndex: question.answerIndex,
+        explanation: question.explanation.trim(),
+      };
+    }
+
+    const answerText = question.answerText.trim();
+    if (!answerText) {
+      throw new Error(`Question ${index + 1} needs a model answer.`);
+    }
+
+    return {
+      category: question.category.trim() || "general",
+      type: "open",
+      prompt,
+      hint: question.hint.trim(),
+      thinkPrompt: question.thinkPrompt.trim(),
+      answerText,
+    };
+  });
+
+  return {
+    title: courseTitle,
+    subject: elements.builderCourseSubject.value.trim() || "General",
+    description: elements.builderCourseDescription.value.trim(),
+    accent: "ember",
+    decks: [
+      {
+        title: deckTitle,
+        description: elements.builderDeckDescription.value.trim(),
+        mode: elements.builderDeckMode.value,
+        questions,
+      },
+    ],
+  };
+}
+
 async function handleSignUp() {
   try {
     const payload = await apiFetch("/api/signup", {
@@ -665,7 +907,8 @@ async function handleSignUp() {
     await refreshLibrary({ preserveSelection: false });
     state.session = null;
     renderApp();
-    setImportStatus("Account created. You can now import courses into your personal library.");
+    setImportStatus("Account created. You can now save courses into your personal library.");
+    setBuilderStatus("Signed in. Start building your first course.");
   } catch (error) {
     setAuthStatus(error.message, true);
   }
@@ -686,6 +929,7 @@ async function handleSignIn() {
     state.session = null;
     renderApp();
     setImportStatus("Signed in. Your personal courses are now available.");
+    setBuilderStatus("Signed in. Start building your next course.");
   } catch (error) {
     setAuthStatus(error.message, true);
   }
@@ -700,35 +944,9 @@ async function handleSignOut() {
     await refreshLibrary({ preserveSelection: false });
     renderApp();
     setImportStatus("Signed out. Showing shared courses only.");
+    setBuilderStatus("Sign in to create courses.", true);
   } catch (error) {
     setAuthStatus(error.message, true);
-  }
-}
-
-async function handleImport(event) {
-  const file = event.target.files?.[0];
-  if (!file) {
-    return;
-  }
-
-  try {
-    const text = await file.text();
-    const payload = JSON.parse(text);
-    const importedCourses = normalizeLibraryPayload(payload);
-    const result = await apiFetch("/api/import", {
-      method: "POST",
-      body: JSON.stringify({ courses: importedCourses }),
-    });
-    await refreshLibrary({ preserveSelection: false });
-    state.selectedCourseId = state.library.find((course) => course.isOwned && course.title === importedCourses[0]?.title)?.id || state.library[0]?.id || null;
-    state.selectedDeckId = null;
-    state.session = null;
-    renderApp();
-    setImportStatus(`Imported ${result.importedCourses} ${result.importedCourses === 1 ? "course" : "courses"} into your account from ${file.name}.`);
-  } catch (error) {
-    setImportStatus(error.message || "Import failed.", true);
-  } finally {
-    elements.uploadInput.value = "";
   }
 }
 
@@ -739,9 +957,37 @@ async function clearImportedCourses() {
     state.session = null;
     await refreshLibrary({ preserveSelection: false });
     renderApp();
-    setImportStatus("Your imported courses were removed. Built-in shared courses remain.");
+    setImportStatus("Your authored courses were removed. Built-in shared courses remain.");
+    setBuilderStatus("Your saved courses were cleared.");
   } catch (error) {
-    setImportStatus(error.message || "Unable to clear imported courses.", true);
+    setImportStatus(error.message || "Unable to clear authored courses.", true);
+  }
+}
+
+async function saveCourse() {
+  try {
+    const course = buildCoursePayload();
+    const result = await apiFetch("/api/courses", {
+      method: "POST",
+      body: JSON.stringify(course),
+    });
+
+    await refreshLibrary({ preserveSelection: false });
+    state.selectedCourseId = result.course.id;
+    state.selectedDeckId = null;
+    state.session = null;
+    renderApp();
+    resetBuilder({ keepStatus: true });
+    setImportStatus(`Saved "${result.course.title}" to your account.`);
+    setBuilderStatus(`Saved "${result.course.title}".`);
+  } catch (error) {
+    setBuilderStatus(error.message || "Unable to save course.", true);
+  }
+}
+
+function jumpToBuilder() {
+  if (elements.builderPanel) {
+    elements.builderPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
 
@@ -751,27 +997,36 @@ function bindEvents() {
   elements.shuffleButton.addEventListener("click", shuffleSession);
   elements.restartButton.addEventListener("click", restartSession);
   elements.retryMissedButton.addEventListener("click", retakeMissed);
-  elements.uploadInput.addEventListener("change", handleImport);
   elements.clearImportsButton.addEventListener("click", clearImportedCourses);
   elements.signUpButton.addEventListener("click", handleSignUp);
   elements.signInButton.addEventListener("click", handleSignIn);
   elements.signOutButton.addEventListener("click", handleSignOut);
+  elements.addQuestionButton.addEventListener("click", addBuilderQuestion);
+  elements.saveCourseButton.addEventListener("click", saveCourse);
+  elements.resetBuilderButton.addEventListener("click", () => resetBuilder());
+  elements.builderJumpButton.addEventListener("click", jumpToBuilder);
 }
 
 async function init() {
   bindEvents();
+  resetBuilder({ keepStatus: true });
+
   try {
     await fetchSession();
     await refreshLibrary({ preserveSelection: false });
     if (state.user) {
-      setImportStatus("SQLite library connected. Your account-specific courses are available.");
+      setImportStatus("Database connected. Your account-specific courses are available.");
+      setBuilderStatus("Build a course and save it directly to the database.");
     } else {
-      setImportStatus("SQLite library connected. Sign in to import private courses.");
+      setImportStatus("Database connected. Sign in to create private courses.");
+      setBuilderStatus("Sign in to create courses.");
     }
   } catch (error) {
-    setAuthStatus(`${error.message} Start the local server with "python3 server.py".`, true);
+    setAuthStatus(`${error.message} Start the server with "python3 server.py".`, true);
     setImportStatus("Library unavailable until the server is running.", true);
+    setBuilderStatus("Builder unavailable until the server is running.", true);
   }
+
   renderApp();
 }
 

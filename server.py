@@ -6,6 +6,7 @@ import mimetypes
 import os
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -15,12 +16,14 @@ from urllib.parse import urlparse
 
 
 ROOT = Path(__file__).resolve().parent
+DATABASE_URL = os.environ.get("STUDY_STUDIO_DATABASE_URL", "").strip()
 DB_PATH = Path(os.environ.get("STUDY_STUDIO_DB_PATH", ROOT / "study_studio.sqlite3"))
 BUILTIN_LIBRARY_PATH = ROOT / "data" / "library.json"
 SESSION_COOKIE = "study_studio_session"
 SESSION_TTL_DAYS = 30
 HOST = os.environ.get("STUDY_STUDIO_HOST", "127.0.0.1")
 PORT = int(os.environ.get("STUDY_STUDIO_PORT", "8000"))
+SECURE_COOKIES = os.environ.get("STUDY_STUDIO_SECURE_COOKIES", "").lower() in {"1", "true", "yes"}
 
 
 def now_utc():
@@ -124,84 +127,146 @@ def hash_session_token(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def get_connection():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+class Database:
+    def __init__(self, database_url, sqlite_path):
+        self.database_url = database_url
+        self.sqlite_path = sqlite_path
+        self.engine = "postgres" if database_url.startswith(("postgres://", "postgresql://")) else "sqlite"
+        self._psycopg = None
+        if self.engine == "postgres":
+            try:
+                import psycopg
+                from psycopg.rows import dict_row
+            except ImportError as error:
+                raise RuntimeError(
+                    "PostgreSQL requested via STUDY_STUDIO_DATABASE_URL, but psycopg is not installed."
+                ) from error
+            self._psycopg = psycopg
+            self._dict_row = dict_row
+
+    def _adapt_sql(self, sql_text):
+        return sql_text.replace("?", "%s") if self.engine == "postgres" else sql_text
+
+    @contextmanager
+    def connect(self):
+        if self.engine == "sqlite":
+            self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self.sqlite_path)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+        else:
+            connection = self._psycopg.connect(self.database_url, row_factory=self._dict_row)
+
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+    def execute(self, connection, sql_text, params=()):
+        return connection.execute(self._adapt_sql(sql_text), params)
+
+    def fetchone(self, connection, sql_text, params=()):
+        return self.execute(connection, sql_text, params).fetchone()
+
+    def fetchall(self, connection, sql_text, params=()):
+        return self.execute(connection, sql_text, params).fetchall()
+
+    def script(self, connection, statements):
+        if self.engine == "sqlite":
+            connection.executescript(statements)
+            return
+
+        for statement in statements.split(";"):
+            stripped = statement.strip()
+            if stripped:
+                connection.execute(stripped)
+
+    def column_exists(self, connection, table_name, column_name):
+        if self.engine == "sqlite":
+            columns = self.fetchall(connection, f"PRAGMA table_info({table_name})")
+            return any(column["name"] == column_name for column in columns)
+
+        row = self.fetchone(
+            connection,
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = ? AND column_name = ?
+            """,
+            (table_name, column_name),
+        )
+        return row is not None
 
 
-def column_exists(connection, table_name, column_name):
-    columns = connection.execute(f"PRAGMA table_info({table_name})").fetchall()
-    return any(column["name"] == column_name for column in columns)
+DB = Database(DATABASE_URL, DB_PATH)
 
 
 def initialize_database():
-    with get_connection() as connection:
-        connection.executescript(
-            """
-            PRAGMA foreign_keys = ON;
+    with DB.connect() as connection:
+        schema = """
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
 
-            CREATE TABLE IF NOT EXISTS users (
-              id TEXT PRIMARY KEY,
-              username TEXT NOT NULL UNIQUE,
-              display_name TEXT NOT NULL,
-              password_hash TEXT NOT NULL,
-              created_at TEXT NOT NULL
-            );
+        CREATE TABLE IF NOT EXISTS sessions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL
+        );
 
-            CREATE TABLE IF NOT EXISTS sessions (
-              id TEXT PRIMARY KEY,
-              user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-              token_hash TEXT NOT NULL UNIQUE,
-              created_at TEXT NOT NULL,
-              expires_at TEXT NOT NULL
-            );
+        CREATE TABLE IF NOT EXISTS courses (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          description TEXT NOT NULL,
+          accent TEXT NOT NULL,
+          is_builtin BOOLEAN NOT NULL DEFAULT FALSE,
+          owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE
+        );
 
-            CREATE TABLE IF NOT EXISTS courses (
-              id TEXT PRIMARY KEY,
-              title TEXT NOT NULL,
-              subject TEXT NOT NULL,
-              description TEXT NOT NULL,
-              accent TEXT NOT NULL,
-              is_builtin INTEGER NOT NULL DEFAULT 0
-            );
+        CREATE TABLE IF NOT EXISTS decks (
+          id TEXT PRIMARY KEY,
+          course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          sort_order INTEGER NOT NULL
+        );
 
-            CREATE TABLE IF NOT EXISTS decks (
-              id TEXT PRIMARY KEY,
-              course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-              title TEXT NOT NULL,
-              description TEXT NOT NULL,
-              mode TEXT NOT NULL,
-              sort_order INTEGER NOT NULL
-            );
+        CREATE TABLE IF NOT EXISTS questions (
+          id TEXT PRIMARY KEY,
+          deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+          category TEXT NOT NULL,
+          type TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          hint TEXT NOT NULL,
+          think_prompt TEXT NOT NULL,
+          options_json TEXT,
+          answer_index INTEGER,
+          answer_text TEXT,
+          explanation TEXT NOT NULL,
+          sort_order INTEGER NOT NULL
+        );
+        """
+        DB.script(connection, schema)
 
-            CREATE TABLE IF NOT EXISTS questions (
-              id TEXT PRIMARY KEY,
-              deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
-              category TEXT NOT NULL,
-              type TEXT NOT NULL,
-              prompt TEXT NOT NULL,
-              hint TEXT NOT NULL,
-              think_prompt TEXT NOT NULL,
-              options_json TEXT,
-              answer_index INTEGER,
-              answer_text TEXT,
-              explanation TEXT NOT NULL,
-              sort_order INTEGER NOT NULL
-            );
-            """
-        )
+        if not DB.column_exists(connection, "courses", "owner_user_id"):
+            DB.execute(connection, "ALTER TABLE courses ADD COLUMN owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE")
+        if not DB.column_exists(connection, "courses", "is_builtin"):
+            DB.execute(connection, "ALTER TABLE courses ADD COLUMN is_builtin BOOLEAN NOT NULL DEFAULT FALSE")
 
-        if not column_exists(connection, "courses", "owner_user_id"):
-            connection.execute("ALTER TABLE courses ADD COLUMN owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE")
+        DB.execute(connection, "DELETE FROM questions WHERE deck_id NOT IN (SELECT id FROM decks)")
+        DB.execute(connection, "DELETE FROM decks WHERE course_id NOT IN (SELECT id FROM courses)")
+        DB.execute(connection, "DELETE FROM sessions WHERE expires_at <= ?", (now_utc().isoformat(),))
 
-        connection.execute("DELETE FROM questions WHERE deck_id NOT IN (SELECT id FROM decks)")
-        connection.execute("DELETE FROM decks WHERE course_id NOT IN (SELECT id FROM courses)")
-        connection.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_utc().isoformat(),))
-
-        builtin_exists = connection.execute("SELECT COUNT(*) FROM courses WHERE is_builtin = 1").fetchone()[0]
+        builtin_exists = DB.fetchone(connection, "SELECT COUNT(*) AS count FROM courses WHERE is_builtin = ?", (True,))["count"]
         if not builtin_exists:
             seed_builtin_courses(connection)
 
@@ -215,16 +280,19 @@ def seed_builtin_courses(connection):
 def unique_id(connection, table_name, base_id):
     value = base_id
     suffix = 1
-    while connection.execute(f"SELECT 1 FROM {table_name} WHERE id = ?", (value,)).fetchone():
+    while DB.fetchone(connection, f"SELECT 1 FROM {table_name} WHERE id = ?", (value,)):
         value = f"{base_id}-{suffix}"
         suffix += 1
     return value
 
 
 def insert_courses(connection, courses, is_builtin, owner_user_id):
+    inserted = []
+
     for course in courses:
         course_id = unique_id(connection, "courses", course["id"])
-        connection.execute(
+        DB.execute(
+            connection,
             """
             INSERT INTO courses (id, title, subject, description, accent, is_builtin, owner_user_id)
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -235,14 +303,15 @@ def insert_courses(connection, courses, is_builtin, owner_user_id):
                 course["subject"],
                 course["description"],
                 course["accent"],
-                1 if is_builtin else 0,
+                is_builtin,
                 owner_user_id,
             ),
         )
 
         for deck_index, deck in enumerate(course["decks"]):
             deck_id = unique_id(connection, "decks", deck["id"])
-            connection.execute(
+            DB.execute(
+                connection,
                 """
                 INSERT INTO decks (id, course_id, title, description, mode, sort_order)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -252,7 +321,8 @@ def insert_courses(connection, courses, is_builtin, owner_user_id):
 
             for question_index, question in enumerate(deck["questions"]):
                 question_id = unique_id(connection, "questions", question["id"])
-                connection.execute(
+                DB.execute(
+                    connection,
                     """
                     INSERT INTO questions (
                       id, deck_id, category, type, prompt, hint, think_prompt,
@@ -276,32 +346,40 @@ def insert_courses(connection, courses, is_builtin, owner_user_id):
                     ),
                 )
 
+        inserted.append({"id": course_id, "title": course["title"]})
+
+    return inserted
+
 
 def fetch_library(current_user_id):
-    with get_connection() as connection:
+    with DB.connect() as connection:
         if current_user_id:
-            course_rows = connection.execute(
+            course_rows = DB.fetchall(
+                connection,
                 """
                 SELECT id, title, subject, description, accent, is_builtin, owner_user_id
                 FROM courses
-                WHERE is_builtin = 1 OR owner_user_id IS NULL OR owner_user_id = ?
+                WHERE is_builtin = ? OR owner_user_id IS NULL OR owner_user_id = ?
                 ORDER BY is_builtin DESC, title ASC
                 """,
-                (current_user_id,),
-            ).fetchall()
+                (True, current_user_id),
+            )
         else:
-            course_rows = connection.execute(
+            course_rows = DB.fetchall(
+                connection,
                 """
                 SELECT id, title, subject, description, accent, is_builtin, owner_user_id
                 FROM courses
-                WHERE is_builtin = 1 OR owner_user_id IS NULL
+                WHERE is_builtin = ? OR owner_user_id IS NULL
                 ORDER BY is_builtin DESC, title ASC
-                """
-            ).fetchall()
+                """,
+                (True,),
+            )
 
         courses = []
         for course_row in course_rows:
-            deck_rows = connection.execute(
+            deck_rows = DB.fetchall(
+                connection,
                 """
                 SELECT id, title, description, mode
                 FROM decks
@@ -309,11 +387,12 @@ def fetch_library(current_user_id):
                 ORDER BY sort_order ASC
                 """,
                 (course_row["id"],),
-            ).fetchall()
+            )
 
             decks = []
             for deck_row in deck_rows:
-                question_rows = connection.execute(
+                question_rows = DB.fetchall(
+                    connection,
                     """
                     SELECT id, category, type, prompt, hint, think_prompt, options_json,
                            answer_index, answer_text, explanation
@@ -322,7 +401,7 @@ def fetch_library(current_user_id):
                     ORDER BY sort_order ASC
                     """,
                     (deck_row["id"],),
-                ).fetchall()
+                )
 
                 questions = []
                 for question_row in question_rows:
@@ -377,17 +456,20 @@ def create_user(username, password, display_name):
         raise ValueError("Password must be at least 8 characters.")
 
     user_id = f"user-{secrets.token_hex(8)}"
-    with get_connection() as connection:
+    with DB.connect() as connection:
         try:
-            connection.execute(
+            DB.execute(
+                connection,
                 """
                 INSERT INTO users (id, username, display_name, password_hash, created_at)
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (user_id, cleaned_username, cleaned_display_name, hash_password(password), now_utc().isoformat()),
             )
-        except sqlite3.IntegrityError as error:
-            raise ValueError("That username is already taken.") from error
+        except Exception as error:
+            if "unique" in str(error).lower():
+                raise ValueError("That username is already taken.") from error
+            raise
 
         return {
             "id": user_id,
@@ -398,15 +480,16 @@ def create_user(username, password, display_name):
 
 def authenticate_user(username, password):
     cleaned_username = (username or "").strip().lower()
-    with get_connection() as connection:
-        row = connection.execute(
+    with DB.connect() as connection:
+        row = DB.fetchone(
+            connection,
             """
             SELECT id, username, display_name, password_hash
             FROM users
             WHERE username = ?
             """,
             (cleaned_username,),
-        ).fetchone()
+        )
 
     if row is None or not verify_password(password or "", row["password_hash"]):
         raise ValueError("Invalid username or password.")
@@ -423,8 +506,9 @@ def create_session(user_id):
     session_id = f"session-{secrets.token_hex(8)}"
     created_at = now_utc()
     expires_at = created_at + timedelta(days=SESSION_TTL_DAYS)
-    with get_connection() as connection:
-        connection.execute(
+    with DB.connect() as connection:
+        DB.execute(
+            connection,
             """
             INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at)
             VALUES (?, ?, ?, ?, ?)
@@ -437,8 +521,22 @@ def create_session(user_id):
 def delete_session_by_token(token):
     if not token:
         return
-    with get_connection() as connection:
-        connection.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_session_token(token),))
+    with DB.connect() as connection:
+        DB.execute(connection, "DELETE FROM sessions WHERE token_hash = ?", (hash_session_token(token),))
+
+
+def create_course_for_user(current_user, payload):
+    normalized_course = normalize_course(payload, 0)
+    normalized_course["id"] = slugify(normalized_course["title"], "course")
+    for deck_index, deck in enumerate(normalized_course["decks"]):
+        deck["id"] = slugify(deck["title"], f"deck-{deck_index + 1}")
+        for question_index, question in enumerate(deck["questions"]):
+            question["id"] = slugify(question["prompt"][:48], f"question-{question_index + 1}")
+
+    with DB.connect() as connection:
+        inserted = insert_courses(connection, [normalized_course], is_builtin=False, owner_user_id=current_user["id"])
+
+    return {"id": inserted[0]["id"], "title": inserted[0]["title"]}
 
 
 def parse_cookie(header_value):
@@ -454,8 +552,9 @@ def get_current_user_from_request(headers):
     if not token:
         return None
 
-    with get_connection() as connection:
-        row = connection.execute(
+    with DB.connect() as connection:
+        row = DB.fetchone(
+            connection,
             """
             SELECT users.id, users.username, users.display_name, sessions.expires_at
             FROM sessions
@@ -463,13 +562,13 @@ def get_current_user_from_request(headers):
             WHERE sessions.token_hash = ?
             """,
             (hash_session_token(token),),
-        ).fetchone()
+        )
 
         if row is None:
             return None
 
         if row["expires_at"] <= now_utc().isoformat():
-            connection.execute("DELETE FROM sessions WHERE token_hash = ?", (hash_session_token(token),))
+            DB.execute(connection, "DELETE FROM sessions WHERE token_hash = ?", (hash_session_token(token),))
             return None
 
         return {
@@ -517,6 +616,13 @@ class StudyStudioHandler(BaseHTTPRequestHandler):
             self.handle_import(current_user)
             return
 
+        if parsed.path == "/api/courses":
+            if current_user is None:
+                self.send_json({"error": "Sign in to create courses."}, status=HTTPStatus.UNAUTHORIZED)
+                return
+            self.handle_create_course(current_user)
+            return
+
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_DELETE(self):
@@ -525,10 +631,10 @@ class StudyStudioHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/imported-courses":
             if current_user is None:
-                self.send_json({"error": "Sign in to clear your imported courses."}, status=HTTPStatus.UNAUTHORIZED)
+                self.send_json({"error": "Sign in to clear your authored courses."}, status=HTTPStatus.UNAUTHORIZED)
                 return
-            with get_connection() as connection:
-                connection.execute("DELETE FROM courses WHERE is_builtin = 0 AND owner_user_id = ?", (current_user["id"],))
+            with DB.connect() as connection:
+                DB.execute(connection, "DELETE FROM courses WHERE is_builtin = ? AND owner_user_id = ?", (False, current_user["id"]))
             self.send_json({"ok": True})
             return
 
@@ -565,9 +671,19 @@ class StudyStudioHandler(BaseHTTPRequestHandler):
         try:
             payload = self.read_json_body()
             courses = normalize_library_payload(payload)
-            with get_connection() as connection:
+            with DB.connect() as connection:
                 insert_courses(connection, courses, is_builtin=False, owner_user_id=current_user["id"])
             self.send_json({"ok": True, "importedCourses": len(courses)})
+        except ValueError as error:
+            self.send_json({"error": str(error)}, status=HTTPStatus.BAD_REQUEST)
+        except json.JSONDecodeError:
+            self.send_json({"error": "Request body must be valid JSON."}, status=HTTPStatus.BAD_REQUEST)
+
+    def handle_create_course(self, current_user):
+        try:
+            payload = self.read_json_body()
+            course = create_course_for_user(current_user, payload)
+            self.send_json({"ok": True, "course": course}, status=HTTPStatus.CREATED)
         except ValueError as error:
             self.send_json({"error": str(error)}, status=HTTPStatus.BAD_REQUEST)
         except json.JSONDecodeError:
@@ -580,10 +696,12 @@ class StudyStudioHandler(BaseHTTPRequestHandler):
 
     def make_session_cookie(self, token, expires_at):
         expires = expires_at.strftime("%a, %d %b %Y %H:%M:%S GMT")
-        return f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Expires={expires}"
+        secure = "; Secure" if SECURE_COOKIES else ""
+        return f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Expires={expires}{secure}"
 
     def clear_session_cookie(self):
-        return f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        secure = "; Secure" if SECURE_COOKIES else ""
+        return f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}"
 
     def serve_static(self, raw_path):
         path = raw_path or "/"
@@ -627,7 +745,8 @@ class StudyStudioHandler(BaseHTTPRequestHandler):
 def main():
     initialize_database()
     server = ThreadingHTTPServer((HOST, PORT), StudyStudioHandler)
-    print(f"Study Studio server running at http://{HOST}:{PORT}")
+    db_target = DATABASE_URL or str(DB_PATH)
+    print(f"Study Studio server running at http://{HOST}:{PORT} using {db_target}")
     server.serve_forever()
 
 
